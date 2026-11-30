@@ -4,34 +4,6 @@ import { Project } from '../types';
 import { getLastUpdated } from '../lib/utils';
 import { format, subDays } from "date-fns";
 
-function formatHours(value: string): string {
-  const cleaned = value.replace(/[^0-9]/g, '');
-  const len = cleaned.length;
-  let hours = 0;
-  let minutes = 0;
-
-  if (len === 1) {
-    hours = parseInt(cleaned);
-  } else if (len === 2) {
-    hours = 0;
-    minutes = parseInt(cleaned);
-  } else if (len === 3) {
-    hours = parseInt(cleaned[0]);
-    minutes = parseInt(cleaned.slice(1));
-  } else if (len === 4) {
-    hours = parseInt(cleaned.slice(0, 2));
-    minutes = parseInt(cleaned.slice(2));
-  } else {
-    return "0:00"; // Invalid length
-  }
-
-  if (isNaN(hours) || isNaN(minutes) || hours < 0 || minutes < 0 || minutes > 59) {
-    return "0:00";
-  }
-
-  return `${hours}:${minutes.toString().padStart(2, '0')}`;
-}
-
 export default function ProjectCard({
   project,
   onEdit,
@@ -48,14 +20,13 @@ export default function ProjectCard({
   onUpdateProject?: (updatedProject: Project) => void;
   selected?: boolean;
   onSelect?: () => void;
-  onEntryChange?: (entry: { date: string; hoursSpent: string; notes: string }) => void;
+  onEntryChange?: (entry: { date: string; notes: string }) => void;
   onEntryDelete?: (date: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState(project.name);
   const [showDetails, setShowDetails] = useState(false);
   const [newEntryDate, setNewEntryDate] = useState(format(new Date(), "yyyy-MM-dd"));
-  const [newEntryHours, setNewEntryHours] = useState("0:00");
   const [newEntryNotes, setNewEntryNotes] = useState("");
   const [currentMonthIndex, setCurrentMonthIndex] = useState(0);
   const [editingJson, setEditingJson] = useState(false);
@@ -79,7 +50,7 @@ export default function ProjectCard({
 
   // For today's entry
   const today = format(new Date(), "yyyy-MM-dd");
-  const todayEntry = project.entries.find(e => e.date === today) || { date: today, hoursSpent: "0:00", notes: "" };
+  const todayEntry = project.entries.find(e => e.date === today) || { date: today, notes: "" };
   const entryInputRef = useRef<HTMLTextAreaElement>(null);
 
   // Handle click: first selects, second expands
@@ -112,26 +83,11 @@ export default function ProjectCard({
   const recentEntries = previousEntries.filter(e => e.date >= recentCutoff);
   const olderEntries = previousEntries.filter(e => e.date < recentCutoff);
 
-  function renderEntry(entry: { date: string; hoursSpent: string; notes: string }) {
+  function renderEntry(entry: { date: string; notes: string }) {
     return (
       <li key={entry.date} className="border border-line rounded-xl px-3 py-2 bg-background/60">
         <div className="text-xs uppercase tracking-wide text-gray-400 mb-1">{entry.date}</div>
         <div className="flex gap-2">
-          <input
-            type="text"
-            className="border border-line rounded-lg px-2 py-1 w-20 text-sm text-center font-mono bg-white focus:outline-none focus:ring-2 focus:ring-accent/40"
-            value={entry.hoursSpent}
-            placeholder="e.g. 2:30"
-            maxLength={4}
-            onChange={e => {
-              onEntryChange?.({ ...entry, hoursSpent: e.target.value });
-            }}
-            onBlur={e => {
-              const formatted = formatHours(e.target.value);
-              onEntryChange?.({ ...entry, hoursSpent: formatted });
-            }}
-            onClick={e => e.stopPropagation()}
-          />
           <textarea
             className="border border-line rounded-lg px-2 py-1 flex-1 text-sm leading-relaxed resize-none bg-white focus:outline-none focus:ring-2 focus:ring-accent/40"
             style={{ height: 'auto', overflow: 'hidden' }}
@@ -317,21 +273,6 @@ export default function ProjectCard({
         <div className="mt-4">
           <label className="block text-xs uppercase tracking-wide text-gray-400 mb-1">Today's Entry</label>
           <div className="flex gap-2 mb-2">
-            <input
-              type="text"
-              className="border border-line rounded-lg px-2 py-1 w-20 text-center font-mono bg-white focus:outline-none focus:ring-2 focus:ring-accent/40"
-              value={todayEntry.hoursSpent}
-              placeholder="e.g. 2:30"
-              maxLength={4}
-              onChange={e => {
-                onEntryChange?.({ ...todayEntry, hoursSpent: e.target.value });
-              }}
-              onBlur={e => {
-                const formatted = formatHours(e.target.value);
-                onEntryChange?.({ ...todayEntry, hoursSpent: formatted });
-              }}
-              onClick={e => e.stopPropagation()}
-            />
             <textarea
               ref={entryInputRef}
               className="border border-line rounded-lg px-2 py-1 flex-1 leading-relaxed resize-none bg-white focus:outline-none focus:ring-2 focus:ring-accent/40"
@@ -368,16 +309,6 @@ export default function ProjectCard({
               onChange={e => setNewEntryDate(e.target.value)}
               onClick={e => e.stopPropagation()}
             />
-            <input
-              type="text"
-              className="border border-line rounded-lg px-2 py-1 w-20 text-center font-mono bg-white focus:outline-none focus:ring-2 focus:ring-accent/40"
-              value={newEntryHours}
-              placeholder="0:00"
-              maxLength={4}
-              onChange={e => setNewEntryHours(e.target.value)}
-              onBlur={e => setNewEntryHours(formatHours(e.target.value))}
-              onClick={e => e.stopPropagation()}
-            />
             <textarea
               className="border border-line rounded-lg px-2 py-1 flex-1 leading-relaxed resize-none bg-white focus:outline-none focus:ring-2 focus:ring-accent/40"
               style={{height: 'auto', overflow: 'hidden'}}
@@ -401,10 +332,8 @@ export default function ProjectCard({
                 className="bg-accent text-white px-4 py-2 rounded-lg text-sm hover:opacity-90 transition self-start"
                 type="button"
                 onClick={() => {
-                  const formattedHours = formatHours(newEntryHours);
-                  onEntryChange?.({ date: newEntryDate, hoursSpent: formattedHours, notes: newEntryNotes });
+                  onEntryChange?.({ date: newEntryDate, notes: newEntryNotes });
                   setNewEntryDate(format(new Date(), "yyyy-MM-dd"));
-                  setNewEntryHours("0:00");
                   setNewEntryNotes("");
                 }}
               >

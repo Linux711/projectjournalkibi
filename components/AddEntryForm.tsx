@@ -4,35 +4,21 @@ export default function AddEntryForm({
   onAdd,
   disabled,
 }: {
-  onAdd: (hours: string, notes: string) => void;
+  onAdd: (notes: string) => void;
   disabled?: boolean;
 }) {
-  const [hours, setHours] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
-    onAdd(hours, notes);
-    setHours('');
+    onAdd(notes);
     setNotes('');
   }
 
   return (
     <form onSubmit={handleSubmit} className="space-y-2 bg-gray-50 p-4 rounded shadow">
-      <div>
-        <label className="block text-sm font-medium">Time Spent (h:mm)</label>
-        <input
-          type="text"
-          placeholder="e.g. 2:30"
-          className="mt-1 block w-full border rounded px-2 py-1"
-          value={hours}
-          onChange={e => setHours(e.target.value)}
-          required
-          disabled={disabled}
-        />
-      </div>
       <div>
         <label className="block text-sm font-medium">Notes</label>
         <textarea

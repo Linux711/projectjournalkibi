@@ -52,7 +52,7 @@ export function importCategories(jsonData: string): boolean {
           return false;
         }
         for (const entry of project.entries) {
-          if (!entry.date || typeof entry.hoursSpent !== 'string' || typeof entry.notes !== 'string') {
+          if (!entry.date || typeof entry.notes !== 'string') {
             return false;
           }
         }
