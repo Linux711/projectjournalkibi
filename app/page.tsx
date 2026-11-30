@@ -7,6 +7,8 @@ import { useRef } from "react";
 import ProjectCard from "../components/ProjectCard";
 import { format } from "date-fns";
 
+const DEFAULT_CATEGORY_KEY = "kibi-default-category-id";
+
 export default function Home() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [newCategoryName, setNewCategoryName] = useState("");
@@ -18,6 +20,7 @@ export default function Home() {
   const [hiddenProjects, setHiddenProjects] = useState<Set<string>>(new Set());
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
   const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
+  const [defaultCategoryId, setDefaultCategoryId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   function handleExport() {
     const data = exportCategories();
@@ -54,7 +57,22 @@ export default function Home() {
     if (cats.length > 0 && !selectedCategoryId) {
       setSelectedCategoryId(cats[0].id);
     }
+    // Load the category the user chose to open first on page load
+    const savedDefault = localStorage.getItem(DEFAULT_CATEGORY_KEY);
+    if (savedDefault && cats.some(c => c.id === savedDefault)) {
+      setDefaultCategoryId(savedDefault);
+      setActiveCategoryId(savedDefault);
+    }
   }, []);
+
+  function setDefaultCategory(categoryId: string | null) {
+    setDefaultCategoryId(categoryId);
+    if (categoryId) {
+      localStorage.setItem(DEFAULT_CATEGORY_KEY, categoryId);
+    } else {
+      localStorage.removeItem(DEFAULT_CATEGORY_KEY);
+    }
+  }
 
   function addCategory(e: React.FormEvent) {
     e.preventDefault();
@@ -240,17 +258,31 @@ export default function Home() {
                     {categoryMenuOpen && (
                       <div className="absolute left-0 mt-1 min-w-40 bg-white border border-line rounded-lg shadow-lg z-20 overflow-hidden">
                         {visibleCategories.map(c => (
-                          <button
+                          <div
                             key={c.id}
-                            type="button"
-                            className={`block w-full text-left px-3 py-1.5 text-sm hover:bg-accent-soft transition ${c.id === cat.id ? 'font-semibold text-ink' : 'text-gray-700'}`}
-                            onClick={() => {
-                              setActiveCategoryId(c.id);
-                              setCategoryMenuOpen(false);
-                            }}
+                            className="flex items-center hover:bg-accent-soft transition"
                           >
-                            {c.name}
-                          </button>
+                            <button
+                              type="button"
+                              className={`flex-1 text-left px-3 py-1.5 text-sm ${c.id === cat.id ? 'font-semibold text-ink' : 'text-gray-700'}`}
+                              onClick={() => {
+                                setActiveCategoryId(c.id);
+                                setCategoryMenuOpen(false);
+                              }}
+                            >
+                              {c.name}
+                            </button>
+                            <button
+                              type="button"
+                              className={`px-2 py-1.5 ${defaultCategoryId === c.id ? 'text-amber-400' : 'text-gray-300 hover:text-amber-400'}`}
+                              onClick={() => setDefaultCategory(defaultCategoryId === c.id ? null : c.id)}
+                              title={defaultCategoryId === c.id ? "Default on page load (click to unset)" : "Open this category on page load"}
+                            >
+                              <svg className="w-4 h-4" fill={defaultCategoryId === c.id ? "currentColor" : "none"} stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
+                              </svg>
+                            </button>
+                          </div>
                         ))}
                       </div>
                     )}
