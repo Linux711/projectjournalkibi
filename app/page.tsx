@@ -291,7 +291,7 @@ export default function Home() {
   }
 
   return (
-    <main className="py-10 px-4">
+    <main className="py-10 px-4" spellCheck={false}>
       <div className={`mx-auto ${dualView ? "max-w-7xl" : "max-w-5xl"}`}>
         {/* Title + toolbar on one row */}
         <div className="flex items-center gap-2 mb-4">
