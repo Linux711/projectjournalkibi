@@ -60,6 +60,8 @@ export default function ProjectCard({
   const [currentMonthIndex, setCurrentMonthIndex] = useState(0);
   const [editingJson, setEditingJson] = useState(false);
   const [jsonText, setJsonText] = useState("");
+  // Raw text of the "days" box while it is being edited
+  const [recentDaysText, setRecentDaysText] = useState<string | null>(null);
 
 
   function handleSave() {
@@ -104,8 +106,9 @@ export default function ProjectCard({
     .filter(e => e.date !== today)
     .sort((a, b) => b.date.localeCompare(a.date));
 
-  // Entries from the last 7 days (excluding today), shown by default
-  const recentCutoff = format(subDays(new Date(), 7), "yyyy-MM-dd");
+  // Entries from the last N days (excluding today), shown by default; N is per project
+  const recentDays = project.recentDays ?? 7;
+  const recentCutoff = format(subDays(new Date(), recentDays), "yyyy-MM-dd");
   const recentEntries = previousEntries.filter(e => e.date >= recentCutoff);
   const olderEntries = previousEntries.filter(e => e.date < recentCutoff);
 
@@ -414,9 +417,29 @@ export default function ProjectCard({
       {/* Last 7 days: always visible and editable when the card is selected */}
       {selected && (
         <div className="mt-6">
-          <div className="text-xs uppercase tracking-wide text-gray-400 mb-2">Last 7 Days</div>
+          <div className="flex items-center gap-1 text-xs uppercase tracking-wide text-gray-400 mb-2">
+            <span>Last</span>
+            <input
+              type="number"
+              min={1}
+              max={365}
+              className="w-12 border border-line rounded-md px-1 py-0.5 bg-white text-xs text-gray-600 normal-case focus:outline-none focus:ring-2 focus:ring-accent/40"
+              value={recentDaysText ?? recentDays}
+              onClick={e => e.stopPropagation()}
+              onChange={e => {
+                // Allow an empty field while typing; only valid numbers are saved
+                setRecentDaysText(e.target.value);
+                const n = Math.floor(Number(e.target.value));
+                if (e.target.value === "" || !Number.isFinite(n) || n < 1 || n > 365) return;
+                onUpdateProject?.({ ...project, recentDays: n });
+              }}
+              onBlur={() => setRecentDaysText(null)}
+              title="Number of days shown in this section"
+            />
+            <span>{recentDays === 1 ? "Day" : "Days"}</span>
+          </div>
           {recentEntries.length === 0 ? (
-            <div className="text-gray-400 text-sm">No entries in the last 7 days.</div>
+            <div className="text-gray-400 text-sm">No entries in the last {recentDays} {recentDays === 1 ? "day" : "days"}.</div>
           ) : (
             <ul className="space-y-2">
               {recentEntries.map(entry => renderEntry(entry))}
