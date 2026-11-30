@@ -8,6 +8,8 @@ import ProjectCard from "../components/ProjectCard";
 import { format } from "date-fns";
 
 const DEFAULT_CATEGORY_KEY = "kibi-default-category-id";
+const DUAL_FAVORITES_KEY = "kibi-dual-favorite-ids";
+const DUAL_DEFAULT_KEY = "kibi-dual-default";
 
 export default function Home() {
   const [categories, setCategories] = useState<Category[]>([]);
@@ -21,6 +23,13 @@ export default function Home() {
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
   const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
   const [defaultCategoryId, setDefaultCategoryId] = useState<string | null>(null);
+  const [dualView, setDualView] = useState(false);
+  // When true, the page opens in dual view on load (saved)
+  const [dualDefault, setDualDefault] = useState(false);
+  // Projects picked this session for the left/right panes
+  const [dualProjectIds, setDualProjectIds] = useState<[string | null, string | null]>([null, null]);
+  // The two favorites (left, right) that fill the panes by default; saved
+  const [dualFavoriteIds, setDualFavoriteIds] = useState<[string | null, string | null]>([null, null]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   function handleExport() {
     const data = exportCategories();
@@ -63,7 +72,34 @@ export default function Home() {
       setDefaultCategoryId(savedDefault);
       setActiveCategoryId(savedDefault);
     }
+    try {
+      const saved = JSON.parse(localStorage.getItem(DUAL_FAVORITES_KEY) ?? "null");
+      if (
+        Array.isArray(saved) &&
+        saved.length === 2 &&
+        saved.every(v => v === null || typeof v === "string")
+      ) {
+        setDualFavoriteIds([saved[0], saved[1]]);
+      }
+    } catch {
+      // ignore corrupted value
+    }
+    if (localStorage.getItem(DUAL_DEFAULT_KEY) === "1") {
+      setDualDefault(true);
+      setDualView(true);
+    }
   }, []);
+
+  function toggleDualDefault() {
+    const next = !dualDefault;
+    setDualDefault(next);
+    if (next) {
+      localStorage.setItem(DUAL_DEFAULT_KEY, "1");
+      setDualView(true);
+    } else {
+      localStorage.removeItem(DUAL_DEFAULT_KEY);
+    }
+  }
 
   function setDefaultCategory(categoryId: string | null) {
     setDefaultCategoryId(categoryId);
@@ -147,53 +183,187 @@ export default function Home() {
   const visibleCategories = categories.filter(c => !hiddenCategories.has(c.id));
   const activeCategory = visibleCategories.find(c => c.id === activeCategoryId) ?? visibleCategories[0];
 
+  function changeEntry(projectId: string, entry: Entry) {
+    const updated = categories.map(c => ({
+      ...c,
+      projects: c.projects.map(proj => {
+        if (proj.id !== projectId) return proj;
+        const entries = proj.entries.filter(e => e.date !== entry.date);
+        return { ...proj, entries: [...entries, entry] };
+      })
+    }));
+    setCategories(updated);
+    saveCategories(updated);
+  }
+
+  function deleteEntry(projectId: string, entryDate: string) {
+    const updated = categories.map(c => ({
+      ...c,
+      projects: c.projects.map(proj =>
+        proj.id === projectId
+          ? { ...proj, entries: proj.entries.filter(e => e.date !== entryDate) }
+          : proj
+      )
+    }));
+    setCategories(updated);
+    saveCategories(updated);
+  }
+
+  // Dual view: any two visible projects (from any category) side by side
+  const allProjects = visibleCategories.flatMap(c =>
+    c.projects.filter(p => !hiddenProjects.has(p.id))
+  );
+  // Per pane: choice made this session -> saved favorite -> first available
+  const pickProject = (id: string | null) => allProjects.find(p => p.id === id);
+  const dualLeft = pickProject(dualProjectIds[0]) ?? pickProject(dualFavoriteIds[0]) ?? allProjects[0];
+  const dualRight =
+    [dualProjectIds[1], dualFavoriteIds[1]].map(pickProject).find(p => p && p.id !== dualLeft?.id) ??
+    allProjects.find(p => p.id !== dualLeft?.id);
+
+  // Star in a pane: set or unset the saved favorite for that side
+  function setDualFavorite(slot: 0 | 1, projectId: string | null) {
+    const next: [string | null, string | null] = [dualFavoriteIds[0], dualFavoriteIds[1]];
+    next[slot] = projectId;
+    const other = slot === 0 ? 1 : 0;
+    if (projectId && next[other] === projectId) next[other] = null;
+    setDualFavoriteIds(next);
+    localStorage.setItem(DUAL_FAVORITES_KEY, JSON.stringify(next));
+    // Keep what is on screen as is
+    setDualProjectIds([dualLeft?.id ?? null, dualRight?.id ?? null]);
+  }
+
+  function renderDualPane(current: Project | undefined, slot: 0 | 1) {
+    if (!current) {
+      return (
+        <div className="text-gray-400 text-sm border border-dashed border-line rounded-2xl p-6 text-center">
+          Add another project to compare.
+        </div>
+      );
+    }
+    const isFavorite = dualFavoriteIds[slot] === current.id;
+    const side = slot === 0 ? "left" : "right";
+    return (
+      <div className="min-w-0 space-y-3">
+        <div className="flex items-center gap-2">
+          <select
+            className="flex-1 min-w-0 border border-line rounded-lg px-3 py-2 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent/40"
+            value={current.id}
+            onChange={e => {
+              const next: [string | null, string | null] = [dualLeft?.id ?? null, dualRight?.id ?? null];
+              next[slot] = e.target.value;
+              setDualProjectIds(next);
+            }}
+          >
+            {visibleCategories
+              .filter(c => c.projects.some(p => !hiddenProjects.has(p.id)))
+              .map(c => (
+                <optgroup key={c.id} label={c.name}>
+                  {c.projects.filter(p => !hiddenProjects.has(p.id)).map(p => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </optgroup>
+              ))}
+          </select>
+          <button
+            type="button"
+            className={`p-1.5 rounded-full transition ${isFavorite ? "text-amber-400" : "text-gray-300 hover:text-amber-400"}`}
+            onClick={() => setDualFavorite(slot, isFavorite ? null : current.id)}
+            title={isFavorite ? `Favorite for the ${side} side (click to unset)` : `Make this the favorite for the ${side} side`}
+          >
+            <svg className="w-4 h-4" fill={isFavorite ? "currentColor" : "none"} stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z" />
+            </svg>
+          </button>
+        </div>
+        <ProjectCard
+          key={current.id}
+          project={current}
+          onEdit={editProject}
+          onDelete={deleteProject}
+          onUpdateProject={updateProject}
+          selected={true}
+          onSelect={() => {}}
+          onEntryChange={(entry: Entry) => changeEntry(current.id, entry)}
+          onEntryDelete={(entryDate: string) => deleteEntry(current.id, entryDate)}
+        />
+      </div>
+    );
+  }
+
   return (
     <main className="py-10 px-4">
-      <div className="max-w-5xl mx-auto">
-        <h1 className="text-lg font-semibold tracking-tight mb-4">Project Journal</h1>
-        {/* Export/Import Buttons */}
-        <div className="flex gap-2 mb-4">
+      <div className={`mx-auto ${dualView ? "max-w-7xl" : "max-w-5xl"}`}>
+        {/* Title + toolbar on one row */}
+        <div className="flex items-center gap-2 mb-4">
+          <h1 className="text-lg font-semibold tracking-tight mr-2">Project Journal</h1>
+          {!expandByDefault && (
+            <>
+              <button
+                className="border border-line bg-white text-gray-600 px-3 py-1.5 rounded-lg text-sm hover:bg-gray-50 transition"
+                onClick={handleExport}
+                type="button"
+              >
+                Export
+              </button>
+              <label className="border border-line bg-white text-gray-600 px-3 py-1.5 rounded-lg text-sm hover:bg-gray-50 transition cursor-pointer">
+                Import
+                <input
+                  type="file"
+                  accept="application/json"
+                  className="hidden"
+                  ref={fileInputRef}
+                  onChange={handleImport}
+                />
+              </label>
+            </>
+          )}
           <button
-            className="border border-line bg-white text-gray-600 px-3 py-1.5 rounded-lg text-sm hover:bg-gray-50 transition"
-            onClick={handleExport}
-            type="button"
-          >
-            Export
-          </button>
-          <label className="border border-line bg-white text-gray-600 px-3 py-1.5 rounded-lg text-sm hover:bg-gray-50 transition cursor-pointer">
-            Import
-            <input
-              type="file"
-              accept="application/json"
-              className="hidden"
-              ref={fileInputRef}
-              onChange={handleImport}
-            />
-          </label>
-          <button
-            className={`px-3 py-1.5 rounded-lg text-sm transition ml-auto ${expandByDefault ? "bg-accent text-white hover:opacity-90" : "border border-line bg-white text-gray-600 hover:bg-gray-50"}`}
+            className={`px-3 py-1.5 rounded-lg text-sm transition ml-auto ${expandByDefault ? "border border-line bg-white text-gray-600 hover:bg-gray-50" : "bg-accent text-white hover:opacity-90"}`}
             onClick={() => setExpandByDefault(!expandByDefault)}
             type="button"
           >
-            {expandByDefault ? "Expand All" : "Collapse All"}
+            Expand
           </button>
+          <div className="flex items-stretch rounded-lg overflow-hidden text-sm border border-line">
+            <button
+              className={`px-3 py-1.5 transition ${dualView ? "bg-accent text-white hover:opacity-90" : "bg-white text-gray-600 hover:bg-gray-50"}`}
+              onClick={() => setDualView(v => !v)}
+              type="button"
+              title="Show two projects side by side"
+            >
+              Dual view
+            </button>
+            <button
+              className={`px-2 py-1.5 border-l transition ${dualDefault ? "bg-accent text-white border-white/40 hover:opacity-90" : "bg-white text-gray-600 border-line hover:bg-gray-50"}`}
+              onClick={toggleDualDefault}
+              type="button"
+              title={dualDefault ? "Dual view opens on page load (click to turn off)" : "Make dual view the default on page load"}
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+              </svg>
+            </button>
+          </div>
         </div>
-        {/* Add Category Form */}
+        {/* Add Category Form (only when Expand All is off, or when there are no categories) */}
+        {(!expandByDefault || categories.length === 0) && (
         <form onSubmit={addCategory} className="flex gap-2 mb-6">
           <input
-            className="border border-line rounded-lg px-3 py-2 flex-1 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent/40"
+            className="border border-line rounded-lg px-3 py-1.5 w-48 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent/40"
             placeholder="New category name"
             value={newCategoryName}
             onChange={e => setNewCategoryName(e.target.value)}
             required
           />
           <button
-            className="bg-accent text-white px-4 py-2 rounded-lg text-sm hover:opacity-90 transition"
+            className="bg-accent text-white px-3 py-1.5 rounded-lg text-sm hover:opacity-90 transition"
             type="submit"
+            title="Add category"
           >
-            Add Category
+            + Add
           </button>
         </form>
+        )}
 
         <div className="space-y-6">
           {hiddenCategories.size > 0 && (
@@ -238,6 +408,50 @@ export default function Home() {
           )}
           {categories.length === 0 ? (
             <div className="text-gray-400 text-sm text-center py-10">No categories yet. Add one above to get started.</div>
+          ) : dualView ? (
+            <>
+              {!expandByDefault && (
+              <form
+                onSubmit={e => {
+                  e.preventDefault();
+                  const targetId = projectInputs["__dual_cat"] || activeCategory?.id;
+                  if (!targetId) return;
+                  addProjectToCategory(targetId, projectInputs["__dual"] || "");
+                  setProjectInputs(prev => ({ ...prev, __dual: "" }));
+                }}
+                className="flex gap-2"
+              >
+                <select
+                  className="border border-line rounded-lg px-2 py-1.5 bg-white text-sm text-gray-600 focus:outline-none focus:ring-2 focus:ring-accent/40"
+                  value={projectInputs["__dual_cat"] || activeCategory?.id || ""}
+                  onChange={e => setProjectInputs(prev => ({ ...prev, __dual_cat: e.target.value }))}
+                  title="Category for the new project"
+                >
+                  {visibleCategories.map(c => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+                <input
+                  className="border border-line rounded-lg px-3 py-1.5 w-48 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent/40"
+                  placeholder="New project name"
+                  value={projectInputs["__dual"] || ""}
+                  onChange={e => setProjectInputs(prev => ({ ...prev, __dual: e.target.value }))}
+                  required
+                />
+                <button
+                  className="bg-accent text-white px-3 py-1.5 rounded-lg text-sm hover:opacity-90 transition"
+                  type="submit"
+                  title="Add project"
+                >
+                  + Add
+                </button>
+              </form>
+              )}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                {renderDualPane(dualLeft, 0)}
+                {renderDualPane(dualRight, 1)}
+              </div>
+            </>
           ) : (
             categories.map(cat => (
               cat.id === activeCategory?.id && (
@@ -314,21 +528,24 @@ export default function Home() {
                 </div>
                 {cat.id === activeCategory?.id && (
                   <>
+                    {!expandByDefault && (
                     <form onSubmit={(e) => { e.preventDefault(); addProjectToCategory(cat.id, projectInputs[cat.id] || ''); setProjectInputs(prev => ({...prev, [cat.id]: ''})); }} className="flex gap-2 mb-4 ml-4">
                       <input
-                        className="border border-line rounded-lg px-3 py-2 flex-1 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent/40"
+                        className="border border-line rounded-lg px-3 py-1.5 w-48 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-accent/40"
                         placeholder="New project name"
                         value={projectInputs[cat.id] || ''}
                         onChange={e => setProjectInputs(prev => ({...prev, [cat.id]: e.target.value}))}
                         required
                       />
                       <button
-                        className="bg-accent text-white px-4 py-2 rounded-lg text-sm hover:opacity-90 transition"
+                        className="bg-accent text-white px-3 py-1.5 rounded-lg text-sm hover:opacity-90 transition"
                         type="submit"
+                        title="Add project"
                       >
-                        Add Project
+                        + Add
                       </button>
                     </form>
+                    )}
                 <div className="space-y-4">
                       {cat.projects.length === 0 ? (
                         <div className="text-gray-400 text-sm ml-4">No projects in this category.</div>
